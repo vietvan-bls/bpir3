@@ -325,10 +325,19 @@ Mở: `http://192.168.2.1:8080/kho` / `https://bpi-r3.tail24dd60.ts.net/kho`, ho
 - Chỉ dùng thư viện chuẩn của Python (đọc `.xlsx` bằng `zipfile` + XML), không cần cài thêm gói.
 - API: xem đầu [server/app.py](server/app.py) (`/api/kho/*`).
 
+### Trang công khai chỉ xem (`/xem`, [server/xem.html](server/xem.html))
+
+- `https://bpi-r3.tail24dd60.ts.net/xem`: ai có link cũng xem được, **không cần đăng nhập, không sửa được gì**.
+  API riêng, chỉ GET: `/api/public/kho/parts?q=&category=&sort=&offset=` và `/api/public/kho/meta`.
+- Chỉ hiện hàng của chủ (owner 0) với các trường: MPN, hãng, mô tả, loại, package, giá trị, số lượng, mã LCSC/Digi-Key/Mouser,
+  đơn giá thị trường. **Không** có vị trí, ghi chú, giá nhập, hàng của khách, BOM, lịch sử.
+
 ### Giá LCSC / Digi-Key
 
-- Cột **Giá** ở danh sách (web + app): đơn giá thị trường rẻ nhất ở bậc số lượng nhỏ nhất, kèm `LC`/`DK`. Chưa tra thì hiện giá nhập.
-- Trang chi tiết linh kiện: **Giá hiện tại** của từng nhà cung cấp, một dòng mỗi nơi (bảng bậc số lượng vẫn có trong API, không hiện ra).
+- Cột **Giá** ở danh sách (web + app): đơn giá LCSC / Digi-Key **theo bậc số lượng ứng với số con đang có** (vd 1.600 con → bậc ≥1.500),
+  rẻ nhất giữa các nhà cung cấp, kèm `LC`/`DK`. Ít hơn bậc đầu thì lấy bậc đầu. Chưa tra thì hiện giá nhập. Bậc giá lưu trong
+  `part_price.data`, nên nhập/xuất hàng thì giá tự đổi bậc, không cần tra lại.
+- Trang chi tiết linh kiện: **Giá hiện tại** của từng nhà cung cấp, kèm bậc đang áp dụng và giá trị số đang có.
   Quản lý bấm **↻ Tra lại giá**. Nút **💲 Cập nhật giá** (web) / chip **Cập nhật giá** (app) tra cả kho, chạy nền trên board.
 - LCSC: theo mã `C…` (API chi tiết sản phẩm của lcsc.com, không cần khóa). Digi-Key: API chính thức Product Information v4,
   cần **Client ID / Secret** (miễn phí ở developer.digikey.com). Nhập trên web `/kho` → Nhập hàng; lưu ở `/etc/bpi-digikey.json`

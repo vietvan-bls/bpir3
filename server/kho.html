@@ -156,14 +156,14 @@
     </div>
     <div class="card table-wrap">
       <table>
-        <thead><tr><th>Linh kiện</th><th class="hide-m">Loại · Package</th><th class="hide-m">Vị trí</th><th>Mua ở</th><th class="num" title="Đơn giá thị trường rẻ nhất (LCSC / Digi-Key, bậc số lượng nhỏ nhất)">Giá</th><th class="num">SL</th></tr></thead>
+        <thead><tr><th>Linh kiện</th><th class="hide-m">Loại · Package</th><th class="hide-m">Vị trí</th><th>Mua ở</th><th class="num" title="Đơn giá LCSC / Digi-Key theo bậc số lượng ứng với số con đang có">Giá</th><th class="num">SL</th></tr></thead>
         <tbody id="parts"></tbody>
       </table>
       <div class="row" style="margin-top:10px"><span class="label" id="pageInfo"></span><span class="spacer"></span>
         <button class="small" id="btnMore" onclick="loadParts(true)">Xem thêm</button></div>
     </div>
     <p class="note"><a id="expLink" href="/api/kho/export.csv">⬇ Xuất kho ra CSV</a> (mở được bằng Excel) · Dữ liệu tự sao lưu mỗi ngày trên thẻ nhớ.
-      Giá: đơn giá thị trường rẻ nhất tra từ LCSC / Digi-Key (USD, bậc số lượng nhỏ nhất), lưu 24 giờ.</p>
+      Giá: đơn giá LCSC / Digi-Key (USD) theo bậc số lượng ứng với số con đang có, rẻ nhất giữa các nhà cung cấp, lưu 24 giờ.</p>
   </section>
 
   <!-- ===================== BOM ===================== -->
@@ -431,7 +431,8 @@ const fmtUsd = (v) => v == null ? "" : "$" + (v >= 1 ? v.toFixed(2) : v >= 0.01 
 function priceTag(p) {
   const m = p.market, v = m ? m.unit : p.price;
   if (v == null) return '<span class="sub">–</span>';
-  return `<span class="price" title="${m ? (SUP[m.supplier] || m.supplier) + " · " + fmtT(m.ts) : "Giá nhập"}">${fmtUsd(v)}<small>${m ? (m.supplier === "lcsc" ? "LC" : "DK") : "nhập"}</small></span>`;
+  const tip = m ? `${SUP[m.supplier] || m.supplier}${m.tier ? ` · bậc ≥${m.tier.toLocaleString("vi-VN")} con` : ""} · ${fmtT(m.ts)}` : "Giá nhập";
+  return `<span class="price" title="${tip}">${fmtUsd(v)}<small>${m ? (m.supplier === "lcsc" ? "LC" : "DK") : "nhập"}</small></span>`;
 }
 function partTitle(p) { return p.mpn || p.value || p.name || "(không tên)"; }
 function partSub(p) { return [p.mpn && p.value ? p.value : "", p.manufacturer, p.name].filter(Boolean).join(" · "); }
@@ -568,8 +569,10 @@ async function loadPrices(refresh) {
   const cards = r.prices.map(x => {
     const name = SUP[x.supplier] || x.supplier;
     if (x.error) return `<div class="prow"><b>${name}</b><span class="sub">⚠️ ${esc(x.error)}</span></div>`;
+    const n = r.qty || 0;
     return `<div class="prow"><b>${name}</b><a class="sub" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.sku)}</a>
-      <span class="spacer"></span><span class="${x.unit === best ? "best" : ""}">${fmtUsd(x.unit)}/con</span></div>`; }).join("");
+      <span class="spacer"></span><span class="${x.unit === best ? "best" : ""}">${fmtUsd(x.unit)}/con</span></div>
+      <div class="sub" style="margin:-2px 0 4px">giá bậc ≥${(x.tier || 1).toLocaleString("vi-VN")} con${n > 0 ? ` · ${n.toLocaleString("vi-VN")} con ≈ <b>${fmtUsd(x.unit * n)}</b>` : ""}</div>`; }).join("");
   $("dpPrices").innerHTML = `<div class="row"><div class="label">Giá hiện tại</div><span class="spacer"></span>
       <button class="small admin-only" onclick="loadPrices(true)">↻ Tra lại giá</button></div>`
     + (cards || `<div class="note">Chưa có mã LCSC${r.digikey_configured ? "" : " / Digi-Key"} để tra giá.${r.digikey_configured ? "" : " Thêm khóa Digi-Key ở tab Nhập hàng để tra theo MPN."}</div>`);

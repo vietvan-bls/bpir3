@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kho linh kiện</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d1f23; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #7c3aed; --ok: #15803d; --bad: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #1a1d23; --text: #e5e7eb; --muted: #9ca3af; --line: #2a2f38;
+            --accent: #a78bfa; --ok: #22c55e; --bad: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+  main { max-width: 1100px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  a { color: var(--accent); }
+  .muted, .sub { color: var(--muted); font-size: .8rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat .v { font-size: 1.4rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .inp { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); min-width: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: .78rem; color: var(--muted); font-weight: 500; padding: 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mpn { font-weight: 600; word-break: break-word; }
+  .qty { font-weight: 600; font-size: 1.05rem; }
+  .qty.out { color: var(--bad); }
+  .sup { display: inline-block; font-size: .7rem; padding: 1px 6px; border-radius: 4px; margin: 2px 3px 0 0;
+         background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); text-decoration: none; }
+  .sup b { color: var(--text); font-weight: 600; }
+  .price small { color: var(--muted); font-size: .68rem; margin-left: 2px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  @media (max-width: 640px) { .hide-m { display: none; } body { padding: 10px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>🧰 Kho linh kiện</h1><span class="muted">Chỉ xem · cập nhật trực tiếp từ kho</span></header>
+  <div class="stats" id="stats"></div>
+  <div class="row">
+    <input id="q" class="inp" style="flex:3 1 220px" placeholder="🔍 Tìm MPN, giá trị, package, mã LCSC…" autocomplete="off">
+    <select id="fCat" class="inp" style="flex:1 1 160px"><option value="">Mọi loại</option></select>
+    <select id="fSort" class="inp" style="flex:1 1 140px">
+      <option value="category">Loại / giá trị</option><option value="mpn">MPN</option><option value="updated">Mới cập nhật</option>
+    </select>
+  </div>
+  <div class="card">
+    <table>
+      <thead><tr><th>Linh kiện</th><th class="hide-m">Loại · Package</th><th class="hide-m">Mã</th>
+        <th class="num" title="Đơn giá LCSC / Digi-Key theo bậc số lượng ứng với số con đang có">Đơn giá</th><th class="num">Còn</th></tr></thead>
+      <tbody id="parts"></tbody>
+    </table>
+    <div style="display:flex;align-items:center;margin-top:10px"><span class="sub" id="pageInfo"></span><span style="flex:1"></span>
+      <button id="btnMore">Xem thêm</button></div>
+  </div>
+  <p class="sub">Đơn giá tham khảo (USD) theo bậc số lượng của LCSC / Digi-Key. Trang chỉ để xem, không sửa được dữ liệu.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const SUP = {lcsc: "LCSC", digikey: "Digi-Key", mouser: "Mouser", taobao: "Taobao"};
+const fmtUsd = (v) => v == null ? "" : "$" + (v >= 1 ? v.toFixed(2) : v >= 0.01 ? v.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : v.toPrecision(2));
+const supUrl = (s) => ({lcsc: `https://www.lcsc.com/product-detail/${encodeURIComponent(s.sku)}.html`,
+                        digikey: `https://www.digikey.com/en/products/result?keywords=${encodeURIComponent(s.sku)}`,
+                        mouser: `https://www.mouser.com/c/?q=${encodeURIComponent(s.sku)}`}[s.supplier] || "");
+async function get(path) {
+  const r = await fetch(path, {headers: {Accept: "application/json"}});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+let items = [], total = 0, timer = null;
+function row(p) {
+  const title = p.mpn || p.value || p.name || "(không tên)";
+  const sub = [p.mpn && p.value ? p.value : "", p.manufacturer, p.name].filter(Boolean).join(" · ");
+  const m = p.market;
+  const price = m ? `<span class="price" title="${esc((SUP[m.supplier] || m.supplier) + (m.tier ? " · bậc ≥" + m.tier + " con" : ""))}">${fmtUsd(m.unit)}<small>${m.supplier === "lcsc" ? "LC" : "DK"}</small></span>` : '<span class="sub">–</span>';
+  const sups = (p.suppliers || []).filter(s => s.sku).map(s => { const u = supUrl(s);
+    return `<a class="sup" ${u ? `href="${esc(u)}" target="_blank" rel="noopener"` : ""}>${SUP[s.supplier] || esc(s.supplier)} <b>${esc(s.sku)}</b></a>`; }).join("");
+  return `<tr><td><div class="mpn">${esc(title)}</div><div class="sub">${esc(sub)}</div></td>
+    <td class="hide-m">${esc(p.category)}${p.category && p.package ? " · " : ""}${esc(p.package)}</td>
+    <td class="hide-m">${sups}</td><td class="num">${price}</td>
+    <td class="num"><span class="qty ${p.qty <= 0 ? "out" : ""}">${p.qty.toLocaleString("vi-VN")}</span></td></tr>`;
+}
+async function load(more) {
+  const q = new URLSearchParams({q: $("q").value.trim(), category: $("fCat").value, sort: $("fSort").value,
+                                 limit: 100, offset: more ? items.length : 0});
+  let r; try { r = await get("/api/public/kho/parts?" + q); } catch (e) { $("parts").innerHTML = `<tr><td class="sub">Lỗi: ${esc(e.message)}</td></tr>`; return; }
+  items = more ? items.concat(r.items) : r.items; total = r.total;
+  $("parts").innerHTML = items.map(row).join("") || '<tr><td class="sub" colspan="5">Không có kết quả</td></tr>';
+  $("pageInfo").textContent = `${items.length} / ${total} loại`;
+  $("btnMore").style.display = items.length < total ? "" : "none";
+}
+async function meta() {
+  let m; try { m = await get("/api/public/kho/meta"); } catch { return; }
+  $("stats").innerHTML = [["Loại linh kiện", m.n.toLocaleString("vi-VN")], ["Tổng số con", m.pcs.toLocaleString("vi-VN")],
+                          ["Hết hàng", m.out]].map(([l, v]) => `<div class="card stat"><div class="sub">${l}</div><div class="v">${v}</div></div>`).join("");
+  $("fCat").innerHTML = '<option value="">Mọi loại</option>' + m.categories.map(c => `<option>${esc(c)}</option>`).join("");
+}
+$("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => load(), 300); });
+$("fCat").addEventListener("change", () => load());
+$("fSort").addEventListener("change", () => load());
+$("btnMore").addEventListener("click", () => load(true));
+meta(); load();
+</script>
+</body>
+</html>

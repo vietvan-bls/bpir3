@@ -1429,7 +1429,13 @@ class _PricesCardState extends State<PricesCard> {
                           fontWeight: FontWeight.w600, color: x['unit'] == best ? Colors.green.shade700 : null)),
                 ),
             ]),
-            if (x['error'] != null) Text('⚠️ ${x['error']}', style: t.textTheme.bodySmall),
+            if (x['error'] != null)
+              Text('⚠️ ${x['error']}', style: t.textTheme.bodySmall)
+            else if (x['unit'] != null)
+              Text(
+                  'giá bậc ≥${x['tier'] ?? 1} con'
+                  '${widget.qty > 0 ? ' · ${widget.qty} con ≈ ${fmtUsd((x['unit'] as num) * widget.qty)}' : ''}',
+                  style: t.textTheme.bodySmall),
           ],
         ]),
       ),

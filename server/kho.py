@@ -345,6 +345,8 @@ class Kho:
             if "owner_id" not in cols:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 0")
         self.db.execute("CREATE INDEX IF NOT EXISTS parts_owner ON parts (owner_id)")
+        if "data" not in [r[1] for r in self.db.execute("PRAGMA table_info(part_price)")]:
+            self.db.execute("ALTER TABLE part_price ADD COLUMN data TEXT")   # [{supplier, sku, tiers}]
         self.db.commit()
         self.lock = threading.RLock()
         self.pending = {}   # token -> (thời điểm, dữ liệu file đã đọc) chờ xác nhận nhập
@@ -378,12 +380,25 @@ class Kho:
             out.setdefault(r["part_id"], []).append(r)
         return out
 
-    def _market_of(self, ids):
-        """Giá thị trường rẻ nhất đã tra (đơn giá ở bậc số lượng nhỏ nhất) của từng linh kiện."""
+    def _market_of(self, qtys):
+        """Giá thị trường theo số lượng đang có: {part_id: qty} -> {part_id: {unit, supplier, tier, ts}}.
+        Đơn giá = bậc giá LCSC / Digi-Key ứng với số con đang có (rẻ nhất giữa các nhà cung cấp)."""
+        ids = list(qtys)
         if not ids:
             return {}
-        return {r["part_id"]: {"unit": r["unit"], "supplier": r["supplier"], "ts": r["ts"]} for r in self._q(
-            f"SELECT * FROM part_price WHERE part_id IN ({','.join('?' * len(ids))})", ids)}
+        out = {}
+        for r in self._q(f"SELECT * FROM part_price WHERE part_id IN ({','.join('?' * len(ids))})", ids):
+            q = max(int(qtys[r["part_id"]] or 0), 1)
+            best = None
+            for d in json.loads(r["data"] or "[]"):
+                t = tier_for(d["tiers"], q)
+                if t and (best is None or t[1] < best["unit"]):
+                    best = {"unit": t[1], "tier": t[0], "supplier": d["supplier"]}
+            if best is None and r["unit"] is not None:          # dữ liệu cũ chưa có bậc giá
+                best = {"unit": r["unit"], "tier": None, "supplier": r["supplier"]}
+            if best:
+                out[r["part_id"]] = {**best, "ts": r["ts"]}
+        return out
 
     def list_parts(self, q="", category="", location="", low=False, limit=200, offset=0, sort="updated", owner=None):
         """owner: None = mọi chủ sở hữu (quản lý), 0 = của mình, >0 = của khách đó."""
@@ -412,12 +427,30 @@ class Kho:
                         f"ORDER BY {order} LIMIT ? OFFSET ?",
                         args + [max(1, min(int(limit), 1000)), max(0, int(offset))])
         sup = self._suppliers_of([p["id"] for p in items])
-        mk = self._market_of([p["id"] for p in items])
+        mk = self._market_of({p["id"]: p["qty"] for p in items})
         for p in items:
             p["suppliers"] = sup.get(p["id"], [])
             p["market"] = mk.get(p["id"])
             p["low"] = p["min_qty"] > 0 and p["qty"] <= p["min_qty"]
         return {"items": items, "total": total}
+
+    PUBLIC_FIELDS = ("id", "mpn", "manufacturer", "name", "category", "package", "value", "qty", "datasheet", "image",
+                     "market", "suppliers")
+
+    def public_parts(self, q="", category="", limit=100, offset=0, sort="category"):
+        """Trang /xem (công khai, chỉ đọc): hàng của chủ, không có vị trí, ghi chú, giá nhập, khách."""
+        r = self.list_parts(q, category, "", False, min(int(limit), 200), offset, sort if sort in ("category", "mpn", "updated") else
+                            "category", owner=0)
+        items = []
+        for p in r["items"]:
+            p["suppliers"] = [{"supplier": s["supplier"], "sku": s["sku"]} for s in p["suppliers"]
+                              if s["supplier"] in ("lcsc", "digikey", "mouser") and s["sku"]]
+            items.append({k: p.get(k) for k in self.PUBLIC_FIELDS})
+        return {"items": items, "total": r["total"]}
+
+    def public_meta(self):
+        m = self.meta(0)
+        return {k: m[k] for k in ("n", "pcs", "out", "categories")}
 
     def get_part(self, pid, owner=None):
         rows = self._q("SELECT p.*, c.name owner_name FROM parts p LEFT JOIN customers c ON c.id = p.owner_id "
@@ -426,7 +459,7 @@ class Kho:
             raise ValueError("Không có linh kiện này")
         p = rows[0]
         p["suppliers"] = self._suppliers_of([pid]).get(pid, [])
-        p["market"] = self._market_of([pid]).get(pid)
+        p["market"] = self._market_of({pid: p["qty"]}).get(pid)
         p["low"] = p["min_qty"] > 0 and p["qty"] <= p["min_qty"]
         p["log"] = self._q("SELECT * FROM stock_log WHERE part_id = ? ORDER BY ts DESC LIMIT 50", (pid,))
         p["boms"] = self._q("SELECT DISTINCT b.id, b.name, l.qty FROM bom_lines l JOIN boms b ON b.id = l.bom_id "
@@ -523,9 +556,12 @@ class Kho:
         w, a = ("WHERE owner_id = ?", (int(owner),)) if owner is not None else ("", ())
         aw = (w + " AND" if w else "WHERE")
         cnt = self._q("SELECT COUNT(*) n, COALESCE(SUM(qty),0) pcs, "
-                      "COALESCE(SUM(qty * COALESCE(price, (SELECT unit FROM part_price pp WHERE pp.part_id = parts.id), 0)),0) value, "
                       "COALESCE(SUM(CASE WHEN min_qty > 0 AND qty <= min_qty THEN 1 ELSE 0 END),0) low, "
                       f"COALESCE(SUM(CASE WHEN qty <= 0 THEN 1 ELSE 0 END),0) out FROM parts {w}", a)[0]
+        rows = self._q(f"SELECT id, qty, price FROM parts {aw} qty > 0", a)
+        mk = self._market_of({r["id"]: r["qty"] for r in rows if r["price"] is None})
+        cnt["value"] = round(sum(r["qty"] * (r["price"] if r["price"] is not None else
+                                             (mk.get(r["id"]) or {}).get("unit", 0)) for r in rows), 4)
         return {**cnt,
                 "categories": [r["category"] for r in self._q(
                     f"SELECT category, COUNT(*) n FROM parts {aw} category != '' GROUP BY category ORDER BY n DESC", a)],
@@ -1095,15 +1131,16 @@ def supplier_price(self, supplier, key, refresh=False):
     return {**d, "ts": now}
 
 
-def price_at(tiers, qty):
-    """Đơn giá khi mua `qty` con (bậc lớn nhất ≤ qty; dưới bậc đầu thì lấy bậc đầu)."""
+def tier_for(tiers, qty):
+    """Bậc giá áp dụng khi có / mua `qty` con: [số lượng tối thiểu của bậc, đơn giá].
+    Bậc lớn nhất có ngưỡng ≤ qty; ít hơn bậc đầu (dưới mức mua tối thiểu) thì lấy bậc đầu."""
     if not tiers:
         return None
-    best = tiers[0][1]
-    for q, pr in tiers:
-        if qty >= q:
-            best = pr
-    return best
+    best = tiers[0]
+    for t in tiers:
+        if qty >= t[0]:
+            best = t
+    return [int(best[0]), float(best[1])]
 
 
 def part_prices(self, pid, refresh=False, owner=None):
@@ -1116,18 +1153,21 @@ def part_prices(self, pid, refresh=False, owner=None):
     for sup, key in dict.fromkeys(jobs):
         try:
             d = self.supplier_price(sup, key, refresh)
-            out.append({"supplier": sup, "key": key, **d, "unit": d["tiers"][0][1] if d["tiers"] else None})
+            t = tier_for(d["tiers"], max(p["qty"], 1))
+            out.append({"supplier": sup, "key": key, **d, "unit": t[1] if t else None, "tier": t[0] if t else None})
         except Exception as e:  # noqa: BLE001 - một nhà cung cấp lỗi thì vẫn hiện nhà khác
             out.append({"supplier": sup, "key": key, "error": str(e)[:200]})
     ok = [o for o in out if o.get("unit")]
     with self.lock:
         if ok:
             b = min(ok, key=lambda o: o["unit"])
-            self.db.execute("INSERT OR REPLACE INTO part_price VALUES (?, ?, ?, ?)", (pid, b["unit"], b["supplier"], time.time()))
+            data = json.dumps([{"supplier": o["supplier"], "sku": o.get("sku"), "tiers": o["tiers"]} for o in ok])
+            self.db.execute("INSERT OR REPLACE INTO part_price (part_id, unit, supplier, ts, data) VALUES (?, ?, ?, ?, ?)",
+                            (pid, b["unit"], b["supplier"], time.time(), data))
         elif not any("error" in o for o in out):
             self.db.execute("DELETE FROM part_price WHERE part_id = ?", (pid,))
         self.db.commit()
-    return {"part_id": pid, "prices": out, "market": self._market_of([pid]).get(pid),
+    return {"part_id": pid, "qty": p["qty"], "prices": out, "market": self._market_of({pid: p["qty"]}).get(pid),
             "digikey_configured": bool(digikey_conf())}
 
 

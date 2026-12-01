@@ -927,7 +927,7 @@ def try_login(ip, pw):
 
 
 # ---------------------------------------------------------------- HTTP
-DESKTOP_API = ("/api/kho/", "/api/iot/", "/api/login", "/api/logout", "/api/whoami", "/api/password")
+DESKTOP_API = ("/api/kho/", "/api/public/kho/", "/api/iot/", "/api/login", "/api/logout", "/api/whoami", "/api/password")
 
 
 def desktop_blocked(path):
@@ -1436,6 +1436,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "Không có trên bản chạy máy tính (chỉ kho + IoT)"})
         if path.startswith(LUCI_PREFIXES):
             return self.proxy_luci()
+        if path in ("/xem", "/xem.html"):   # kho công khai, chỉ xem (không cần đăng nhập)
+            with open(os.path.join(HERE, "xem.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html")
+        if path.startswith("/api/public/kho/"):   # chỉ GET, chỉ hàng của chủ, không có trường riêng tư
+            if KHO is None:
+                return self._send(503, {"error": "Kho chưa bật"})
+            g = lambda k, d="": q.get(k, [d])[0]  # noqa: E731
+            try:
+                if path == "/api/public/kho/parts":
+                    return self._send(200, KHO.public_parts(g("q")[:100], g("category")[:100], int(g("limit", "100") or 100),
+                                                            int(g("offset", "0") or 0), g("sort", "category")))
+                if path == "/api/public/kho/meta":
+                    return self._send(200, KHO.public_meta())
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(404, {"error": "not found"})
         if path in ("/kho", "/kho.html"):   # trang tự hiện màn hình đăng nhập (quản lý hoặc tài khoản khách)
             with open(os.path.join(HERE, "kho.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html")
