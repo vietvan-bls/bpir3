@@ -209,7 +209,12 @@
         </table>
       </div>
       <p class="note">Xanh: đủ · Cam: thiếu · Đỏ: chưa có trong kho · Mờ: không lắp (DNP). Cùng một linh kiện dùng ở nhiều dòng thì tính chung.
-        Bấm vào một dòng để chọn lại linh kiện hoặc đánh dấu DNP.</p>
+        Bấm vào một dòng để chọn lại linh kiện (chọn ở kho nào thì lắp bo trừ đúng kho đó) hoặc đánh dấu DNP.
+        Thiếu vẫn lắp được: dòng thiếu trừ hết phần đang có, dòng chưa có trong kho bỏ qua.</p>
+      <div class="card admin-only" id="bomBuildsCard" style="margin-top:12px;display:none">
+        <h2>Các lần lắp bo</h2>
+        <table><tbody id="bomBuilds"></tbody></table>
+      </div>
     </div>
   </section>
 
@@ -741,12 +746,22 @@ function renderBom() {
     + (s.cost_short ? `<span class="badge">mua thêm ≈ ${s.cost_short} USD</span>` : "");
   $("dlLcsc").href = `/api/kho/bom/shortage.csv?id=${b.id}&boards=${n}&supplier=lcsc`;
   $("dlAll").href = `/api/kho/bom/shortage.csv?id=${b.id}&boards=${n}&supplier=all`;
-  $("btnConsume").disabled = !!(s.short || s.missing);
+  $("btnConsume").disabled = !(s.ok + s.short);   // thiếu vẫn cho lắp, chỉ khóa khi không dòng nào khớp kho
+  const builds = b.builds || [];
+  $("bomBuildsCard").style.display = builds.length && isAdmin() ? "" : "none";
+  $("bomBuilds").innerHTML = builds.map(x => {
+    const pcs = x.items.reduce((a, it) => a + it.qty, 0);
+    const sh = x.shortages.length ? ` · <span style="color:var(--bad)">thiếu ${x.shortages.map(z => esc(z.mpn) + " " + z.short).join(", ")}</span>` : "";
+    return `<tr><td class="sub" style="white-space:nowrap">${fmtT(x.ts)}</td><td><b>${x.boards} bo</b> · trừ ${x.items.length} loại / ${pcs.toLocaleString("vi-VN")} con${sh}</td>
+      <td class="num">${x.undone ? `<span class="sub">đã hoàn tác ${fmtT(x.undone)}</span>` : `<button class="small" onclick="undoBuild(${x.id})">↶ Hoàn tác</button>`}</td></tr>`;
+  }).join("");
   $("bomLines").innerHTML = b.lines.map(l => {
     const bomTxt = [l.mpn, l.value && l.value !== l.mpn ? l.value : "", l.package].filter(Boolean).join(" · ") || l.name;
     const codes = [l.lcsc && "LCSC " + l.lcsc, l.digikey && "DK " + l.digikey, l.mouser && "MS " + l.mouser].filter(Boolean).join(" · ");
     const match = l.part_id ? `<a href="#" onclick="event.stopPropagation();openPart(${l.part_id});return false" class="mpn">${esc(l.p_mpn || l.p_value || l.p_name)}</a>
-        <div class="sub">${l.sources ? l.sources.filter(x => x.qty > 0).map(x => `${esc(x.owner)} <b>${x.qty.toLocaleString("vi-VN")}</b>${x.location ? " (" + esc(x.location) + ")" : ""}`).join(" · ") || "hết hàng ở mọi kho"
+        <div class="sub">${l.sources ? (() => { const sel = l.sources.find(x => x.selected), other = l.sources.filter(x => !x.selected && x.qty > 0);
+              return (sel ? `lấy từ <b>${esc(sel.owner)}</b>${sel.location ? " (" + esc(sel.location) + ")" : ""}` : "")
+                + (other.length ? " · còn ở: " + other.map(x => `${esc(x.owner)} ${x.qty.toLocaleString("vi-VN")}`).join(", ") : ""); })()
                               : esc(l.p_location || "")}${l.match ? '<span class="sub"> · khớp theo ' + esc(l.match) + "</span>" : ""}</div>`
       : '<span class="badge bad">chưa có</span>';
     return `<tr class="st-${l.status} click" onclick="openPick(${l.id})"><td style="max-width:160px;word-break:break-word">${esc(l.designator) || "—"}<div class="sub">${l.qty}/bo</div>
@@ -771,9 +786,16 @@ async function bomAct(act) {
   catch (e) { toast("Lỗi: " + e.message); }
 }
 async function consumeBom() {
-  const n = +$("bomBoards").value || 1;
-  if (!confirm(`Trừ kho linh kiện cho ${n} bo “${curBom.name}”? (ghi vào lịch sử từng linh kiện)`)) return;
-  try { curBom = await api("/api/kho/bom/consume", {id: curBom.id, boards: n}); await openBom(curBom.id, n); toast(`Đã trừ kho cho ${n} bo`); refreshAll(); }
+  const n = +$("bomBoards").value || 1, s = curBom.summary;
+  const warn = s.short || s.missing ? `\n\n⚠️ Còn ${s.short} dòng thiếu, ${s.missing} dòng chưa có trong kho: dòng thiếu sẽ trừ hết phần đang có, dòng chưa có bỏ qua.` : "";
+  if (!confirm(`Trừ kho linh kiện cho ${n} bo “${curBom.name}”? Mỗi dòng trừ đúng linh kiện (đúng kho) đã chọn; hoàn tác được.${warn}`)) return;
+  try { const r = await api("/api/kho/bom/consume", {id: curBom.id, boards: n}); await openBom(curBom.id, n); refreshAll();
+        toast(`Đã trừ kho cho ${n} bo` + (r.build.shortages.length ? ` · thiếu ${r.build.shortages.length} loại` : "")); }
+  catch (e) { toast("Lỗi: " + e.message); }
+}
+async function undoBuild(id) {
+  if (!confirm("Hoàn tác lần lắp này? Cộng trả đúng số linh kiện đã trừ vào đúng kho.")) return;
+  try { await api("/api/kho/bom/undo", {build_id: id}); await openBom(curBom.id, +$("bomBoards").value); refreshAll(); toast("Đã hoàn tác"); }
   catch (e) { toast("Lỗi: " + e.message); }
 }
 async function renameBom() {

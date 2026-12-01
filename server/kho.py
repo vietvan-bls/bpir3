@@ -270,6 +270,9 @@ CREATE TABLE IF NOT EXISTS bom_lines (
 CREATE INDEX IF NOT EXISTS bl_bom ON bom_lines (bom_id);
 CREATE TABLE IF NOT EXISTS scanned_labels (label_id TEXT PRIMARY KEY, part_id INTEGER, ts REAL, qty INTEGER, raw TEXT);
 CREATE TABLE IF NOT EXISTS lcsc_cache (code TEXT PRIMARY KEY, ts REAL, data TEXT);
+CREATE TABLE IF NOT EXISTS bom_builds (id INTEGER PRIMARY KEY, bom_id INTEGER NOT NULL, ts REAL, boards INTEGER,
+  items TEXT, shortages TEXT, undone REAL);
+CREATE INDEX IF NOT EXISTS bb_bom ON bom_builds (bom_id, ts);
 CREATE TABLE IF NOT EXISTS price_cache (supplier TEXT, key TEXT, ts REAL, data TEXT, PRIMARY KEY (supplier, key));
 CREATE TABLE IF NOT EXISTS part_price (part_id INTEGER PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
   unit REAL, supplier TEXT, ts REAL);
@@ -755,9 +758,8 @@ class Kho:
                     pools[ln["part_id"]] = self._pool(ln["part_id"])
                 src = pools[ln["part_id"]]
                 ln["sources"] = [{"part_id": x["id"], "owner_id": x["owner_id"], "qty": x["qty"], "location": x["location"],
-                                  "owner": "Của tôi" if not x["owner_id"] else (x["owner_name"] or f"Khách {x['owner_id']}")}
-                                 for x in src]
-                ln["p_qty"] = sum(max(0, x["qty"]) for x in src)
+                                  "owner": "Của tôi" if not x["owner_id"] else (x["owner_name"] or f"Khách {x['owner_id']}"),
+                                  "selected": x["id"] == ln["part_id"]} for x in src]
         # cùng một linh kiện dùng ở nhiều dòng: cộng dồn nhu cầu để tính thiếu cho đúng
         need_by_part = {}
         for ln in lines:
@@ -784,7 +786,12 @@ class Kho:
                 s["cost_short"] += ln["short"] * ln["p_price"]
         s["cost_short"] = round(s["cost_short"], 2)
         s["buildable"] = self._buildable(lines) if not s["missing"] else 0
-        return {**b, "scope": b["scope"] if owner is None else "own", "boards_view": n, "lines": lines, "summary": s}
+        builds = self._q("SELECT id, ts, boards, items, shortages, undone FROM bom_builds WHERE bom_id = ? ORDER BY ts DESC LIMIT 20",
+                         (bid,)) if owner is None else []
+        for x in builds:
+            x["items"], x["shortages"] = json.loads(x["items"] or "[]"), json.loads(x["shortages"] or "[]")
+        return {**b, "scope": b["scope"] if owner is None else "own", "boards_view": n, "lines": lines, "summary": s,
+                "builds": builds}
 
     @staticmethod
     def _buildable(lines):
@@ -871,35 +878,64 @@ class Kho:
         return {**self.bom(bid), "added": made}
 
     def bom_consume(self, bid, boards):
-        """Lắp N bo: trừ kho tất cả linh kiện của BOM (dừng nếu thiếu)."""
+        """Lắp N bo: trừ kho đúng linh kiện (đúng kho) đã khớp ở mỗi dòng. Thiếu vẫn lắp: trừ phần đang có (về 0),
+        dòng chưa khớp bỏ qua; ghi lại vào bom_builds để hoàn tác."""
         b = self.bom(bid, boards)
-        if b["summary"]["missing"] or b["summary"]["short"]:
-            raise ValueError("Còn linh kiện thiếu / chưa khớp, không trừ kho được")
         n = b["boards_view"]
         with self.lock:
             self._backup()
-            per_part, srcs = {}, {}
+            per_part, info = {}, {}
             for ln in b["lines"]:
-                if ln["part_id"] and not ln["dnp"] and ln["need"]:
-                    per_part[ln["part_id"]] = per_part.get(ln["part_id"], 0) + ln["need"]
-                    srcs[ln["part_id"]] = ln.get("sources")
-            for pid, need in per_part.items():
-                if not srcs.get(pid):
-                    self.adjust(pid, delta=-need, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
+                if ln["dnp"] or not ln["need"]:
                     continue
-                for src in srcs[pid]:              # BOM "tất cả kho": lấy dần từ từng kho
-                    take = min(need, max(0, src["qty"]))
-                    if take:
-                        self.adjust(src["part_id"], delta=-take, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
-                        need -= take
-                    if not need:
-                        break
-        return self.bom(bid)
+                if not ln["part_id"]:
+                    info.setdefault(("line", ln["id"]), {"mpn": ln["mpn"] or ln["value"] or ln["designator"], "need": ln["need"],
+                                                        "took": 0, "short": ln["need"], "missing": True})
+                    continue
+                per_part[ln["part_id"]] = per_part.get(ln["part_id"], 0) + ln["need"]
+                info[ln["part_id"]] = {"mpn": ln["p_mpn"] or ln["p_value"] or ln["p_name"] or ln["mpn"]}
+            items, shortages = [], [v for k, v in info.items() if isinstance(k, tuple)]
+            for pid, need in per_part.items():
+                row = self._q("SELECT qty, owner_id FROM parts WHERE id = ?", (pid,))
+                if not row:
+                    continue
+                take = min(need, max(0, row[0]["qty"]))
+                if take:
+                    self.adjust(pid, delta=-take, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
+                    items.append({"part_id": pid, "qty": take, "owner_id": row[0]["owner_id"], "mpn": info[pid]["mpn"]})
+                if take < need:
+                    shortages.append({"mpn": info[pid]["mpn"], "need": need, "took": take, "short": need - take})
+            if not items:
+                raise ValueError("Không có linh kiện nào trong kho để trừ")
+            cur = self.db.execute("INSERT INTO bom_builds (bom_id, ts, boards, items, shortages) VALUES (?, ?, ?, ?, ?)",
+                                  (bid, time.time(), n, json.dumps(items, ensure_ascii=False),
+                                   json.dumps(shortages, ensure_ascii=False)))
+            self.db.commit()
+        return {**self.bom(bid), "build": {"id": cur.lastrowid, "items": items, "shortages": shortages}}
+
+    def bom_undo(self, build_id):
+        """Hoàn tác một lần lắp: cộng trả đúng số đã trừ vào đúng linh kiện."""
+        r = self._q("SELECT * FROM bom_builds WHERE id = ?", (build_id,))
+        if not r:
+            raise ValueError("Không có lần lắp này")
+        bb = r[0]
+        if bb["undone"]:
+            raise ValueError("Lần lắp này đã hoàn tác rồi")
+        name = (self._q("SELECT name FROM boms WHERE id = ?", (bb["bom_id"],)) or [{"name": ""}])[0]["name"]
+        with self.lock:
+            for it in json.loads(bb["items"] or "[]"):
+                if self._q("SELECT 1 FROM parts WHERE id = ?", (it["part_id"],)):
+                    self.adjust(it["part_id"], delta=it["qty"], reason=f"Hoàn tác lắp {bb['boards']} bo {name}",
+                                ref=f"bom:{bb['bom_id']}")
+            self.db.execute("UPDATE bom_builds SET undone = ? WHERE id = ?", (time.time(), build_id))
+            self.db.commit()
+        return self.bom(bb["bom_id"])
 
     def bom_delete(self, bid, owner=None):
         self._bom_owner(bid, owner)
         with self.lock:
             self.db.execute("DELETE FROM boms WHERE id = ?", (bid,))
+            self.db.execute("DELETE FROM bom_builds WHERE bom_id = ?", (bid,))
             self.db.commit()
 
     def bom_shortage_csv(self, bid, boards=None, supplier="lcsc", owner=None):

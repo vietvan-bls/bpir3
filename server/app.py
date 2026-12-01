@@ -1300,6 +1300,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, KHO.bom_add_missing(i("id")))
         if path == "/api/kho/bom/consume":
             return self._send(200, KHO.bom_consume(i("id"), body.get("boards")))
+        if path == "/api/kho/bom/undo":            # {build_id}: hoàn tác một lần lắp bo
+            return self._send(200, KHO.bom_undo(i("build_id")))
         if path == "/api/kho/customers":          # {action: save|delete, id?, name, phone, note}
             if body.get("action") == "delete":
                 KHO.delete_customer(i("id"))

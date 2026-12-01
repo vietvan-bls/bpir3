@@ -117,8 +117,8 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
 - S32K144 (kit Maaz edu) + J-Link cắm USB board: `/etc/openocd/s32k144.cfg` (GDB :3334). Firmware gốc sao lưu
   `/mnt/data/s32k-backup/flash-orig.bin` (md5 61b0d4cb…). Đã cài `kmod-usb-acm`. OpenOCD 0.12 không ghi được flash S32K1:
   test chạy trong SRAM, code test **không commit** (người dùng dặn khi làm STM32).
-- App Android 1.6.3 (`out/app/bpir3-arm64.apk`): đơn giá theo bậc số lượng; BOM chọn "Tất cả kho".
-- BOM `scope=all`: gộp hàng mọi kho, lắp bo trừ kho mình trước (README mục "BOM lấy linh kiện từ tất cả kho").
+- App Android 1.6.4 (`out/app/bpir3-arm64.apk`): đơn giá theo bậc; BOM "Tất cả kho"; lắp bo khi thiếu + hoàn tác.
+- BOM: `scope=all` khớp ở mọi kho; lắp bo trừ **đúng linh kiện đã chọn** ở mỗi dòng, thiếu vẫn lắp, có hoàn tác (`bom_builds`).
 - Trang công khai chỉ xem `/xem`: mọi hàng (cả của khách) nhưng không lộ khách / chủ sở hữu / vị trí / ghi chú / giá nhập.
 - Mật khẩu quản trị web panel đã từng lộ trong chat phiên trước → đã nhắc người dùng đổi (chưa rõ đã đổi chưa).
 

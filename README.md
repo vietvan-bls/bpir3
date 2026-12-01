@@ -337,8 +337,12 @@ Mở: `http://192.168.2.1:8080/kho` / `https://bpi-r3.tail24dd60.ts.net/kho`, ho
 - Mỗi BOM có **Lấy linh kiện từ**: *Kho của chủ BOM* (mặc định) hoặc *Tất cả kho (mình + khách)*. Chỉ quản lý đổi được
   (`POST /api/kho/bom/update {id, scope: "own"|"all"}`, cột `boms.scope`).
 - *Tất cả kho*: khớp ở mọi kho (ưu tiên kho của mình). Mỗi dòng **gộp số lượng** của các linh kiện cùng loại (cùng MPN hoặc
-  cùng mã LCSC/Digi-Key/Mouser) và ghi nguồn, vd "Của tôi 50 (Hộp 1) · Khách A 30". **Lắp bo** trừ kho của mình trước,
-  rồi tới kho khách nhiều hàng trước, mỗi kho có dòng lịch sử riêng. Chọn tay linh kiện thì chọn được ở mọi kho.
+  cùng mã LCSC/Digi-Key/Mouser) nhưng **mỗi dòng gắn đúng 1 linh kiện ở 1 kho** (tự khớp ưu tiên kho của mình; bấm Chọn để
+  lấy của khách khác). Số "Có" là của kho đã chọn; kho khác chỉ hiện để tham khảo ("lấy từ Khách A · còn ở: Của tôi 50").
+- **Lắp bo** (`POST /api/kho/bom/consume`): trừ **đúng linh kiện đã chọn** ở mỗi dòng, không trừ kho khác. **Thiếu vẫn lắp**: dòng
+  thiếu trừ hết phần đang có (về 0), dòng chưa khớp bỏ qua; kết quả báo phần thiếu. Mỗi lần lắp lưu ở bảng `bom_builds`
+  (đã trừ gì, ở đâu, thiếu gì). **Hoàn tác** (`POST /api/kho/bom/undo {build_id}`) cộng trả đúng số vào đúng linh kiện; web và app có
+  danh sách "Các lần lắp bo" với nút Hoàn tác.
 - Đổi về *Kho của chủ BOM*: bỏ các khớp sang kho người khác rồi khớp lại. Khách xem BOM của họ luôn chỉ tính hàng của họ,
   không thấy tên hay số lượng của khách khác.
 

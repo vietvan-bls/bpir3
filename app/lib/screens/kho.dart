@@ -1015,13 +1015,35 @@ class _BomScreenState extends State<BomScreen> {
   }
 
   Future<void> _consume() async {
-    if (!await confirm(context, 'Lắp $_boards bo?', 'Trừ kho toàn bộ linh kiện của “${_b!['name']}” cho $_boards bo.',
+    final s = _b!['summary'] as Map;
+    final warn = (s['short'] as num) > 0 || (s['missing'] as num) > 0
+        ? '\n\n⚠️ Còn ${s['short']} dòng thiếu, ${s['missing']} dòng chưa có trong kho: dòng thiếu trừ hết phần đang có, '
+            'dòng chưa có bỏ qua.'
+        : '';
+    if (!await confirm(
+        context,
+        'Lắp $_boards bo?',
+        'Trừ kho linh kiện của “${_b!['name']}” cho $_boards bo. Mỗi dòng trừ đúng linh kiện (đúng kho) đã chọn; hoàn tác được.$warn',
         ok: 'Trừ kho')) {
       return;
     }
     try {
-      await api.post('/api/kho/bom/consume', {'id': widget.id, 'boards': _boards});
-      if (mounted) toast(context, 'Đã trừ kho cho $_boards bo');
+      final r = await api.post('/api/kho/bom/consume', {'id': widget.id, 'boards': _boards}) as Map;
+      final sh = ((r['build'] as Map?)?['shortages'] as List?) ?? const [];
+      if (mounted) toast(context, 'Đã trừ kho cho $_boards bo${sh.isNotEmpty ? ' · thiếu ${sh.length} loại' : ''}');
+      _load();
+    } catch (e) {
+      if (mounted) toast(context, 'Lỗi: $e');
+    }
+  }
+
+  Future<void> _undo(int buildId) async {
+    if (!await confirm(context, 'Hoàn tác lần lắp này?', 'Cộng trả đúng số linh kiện đã trừ vào đúng kho.', ok: 'Hoàn tác')) {
+      return;
+    }
+    try {
+      await api.post('/api/kho/bom/undo', {'build_id': buildId});
+      if (mounted) toast(context, 'Đã hoàn tác');
       _load();
     } catch (e) {
       if (mounted) toast(context, 'Lỗi: $e');
@@ -1096,7 +1118,7 @@ class _BomScreenState extends State<BomScreen> {
           body: _err != null ? ErrorText(_err!, onRetry: _load) : const Center(child: CircularProgressIndicator()));
     }
     final s = b['summary'] as Map;
-    final canBuild = (s['short'] as num) == 0 && (s['missing'] as num) == 0;
+    final canBuild = (s['ok'] as num) + (s['short'] as num) > 0;   // thiếu vẫn cho lắp
     Color statusColor(String st) => switch (st) {
           'ok' => Colors.green,
           'short' => Colors.orange,
@@ -1206,8 +1228,12 @@ class _BomScreenState extends State<BomScreen> {
                               '${l['sources'] != null ? '' : '${'${l['p_location'] ?? ''}'.isNotEmpty ? ' · 📍 ${l['p_location']}' : ''}'}'
                           : '→ chưa có trong kho',
                       if (l['sources'] != null)
-                        ((l['sources'] as List).cast<Map>().where((x) => (x['qty'] as num) > 0).map((x) =>
-                                '${x['owner']} ${x['qty']}${'${x['location'] ?? ''}'.isNotEmpty ? ' (📍 ${x['location']})' : ''}')).join(' · '),
+                        [
+                          for (final x in (l['sources'] as List).cast<Map>().where((x) => x['selected'] == true))
+                            'lấy từ ${x['owner']}${'${x['location'] ?? ''}'.isNotEmpty ? ' (📍 ${x['location']})' : ''}',
+                          if ((l['sources'] as List).cast<Map>().any((x) => x['selected'] != true && (x['qty'] as num) > 0))
+                            'còn ở: ${(l['sources'] as List).cast<Map>().where((x) => x['selected'] != true && (x['qty'] as num) > 0).map((x) => '${x['owner']} ${x['qty']}').join(', ')}',
+                        ].join(' · '),
                     ].join('\n'),
                     maxLines: 4,
                   ),
@@ -1220,6 +1246,25 @@ class _BomScreenState extends State<BomScreen> {
                 ),
               ),
             ),
+          if (api.isAdmin && ((b['builds'] as List?) ?? const []).isNotEmpty) ...[
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4), child: Text('Các lần lắp bo', style: t.textTheme.titleSmall)),
+            for (final x in (b['builds'] as List).cast<Map>())
+              ListTile(
+                dense: true,
+                title: Text('${x['boards']} bo · trừ ${(x['items'] as List).length} loại / '
+                    '${(x['items'] as List).fold<num>(0, (a, it) => a + (it['qty'] as num))} con'),
+                subtitle: Text([
+                  fmtTime(x['ts'] as num),
+                  if ((x['shortages'] as List).isNotEmpty)
+                    'thiếu ${(x['shortages'] as List).map((z) => '${z['mpn']} ${z['short']}').join(', ')}',
+                ].join(' · ')),
+                trailing: x['undone'] != null
+                    ? Text('đã hoàn tác', style: t.textTheme.bodySmall)
+                    : TextButton.icon(
+                        onPressed: () => _undo(x['id'] as int), icon: const Icon(Icons.undo), label: const Text('Hoàn tác')),
+              ),
+          ],
         ]),
       ),
     );
