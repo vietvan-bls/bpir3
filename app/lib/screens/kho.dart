@@ -1076,7 +1076,8 @@ class _BomScreenState extends State<BomScreen> {
           final pid = await Navigator.push<int>(
               context,
               MaterialPageRoute(
-                  builder: (_) => PartPickerScreen(initial: '${l['mpn'] ?? l['value'] ?? ''}', owner: _b!['owner_id'] as int?)));
+                  builder: (_) => PartPickerScreen(
+                      initial: '${l['mpn'] ?? l['value'] ?? ''}', owner: _b!['scope'] == 'all' ? 'all' : _b!['owner_id'])));
           if (pid != null) await api.post('/api/kho/bom/line', {'line_id': l['id'], 'part_id': pid});
       }
       _load();
@@ -1161,6 +1162,23 @@ class _BomScreenState extends State<BomScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 6, runSpacing: 6, children: [
+              if (api.isAdmin)
+                DropdownButton<String>(
+                  value: '${b['scope'] ?? 'own'}',
+                  isDense: true,
+                  items: const [
+                    DropdownMenuItem(value: 'own', child: Text('Kho của chủ BOM')),
+                    DropdownMenuItem(value: 'all', child: Text('Tất cả kho (mình + khách)')),
+                  ],
+                  onChanged: (v) async {
+                    try {
+                      await api.post('/api/kho/bom/update', {'id': widget.id, 'scope': v});
+                      _load();
+                    } catch (e) {
+                      if (context.mounted) toast(context, 'Lỗi: $e');
+                    }
+                  },
+                ),
               Chip(label: Text('${s['ok']} đủ'), backgroundColor: Colors.green.withValues(alpha: .15)),
               if ((s['short'] as num) > 0) Chip(label: Text('${s['short']} thiếu'), backgroundColor: Colors.orange.withValues(alpha: .18)),
               if ((s['missing'] as num) > 0)
@@ -1184,10 +1202,14 @@ class _BomScreenState extends State<BomScreen> {
                     [
                       [l['mpn'], l['value'], l['package']].where((x) => '${x ?? ''}'.isNotEmpty).join(' · '),
                       l['part_id'] != null
-                          ? '→ ${partTitle({'mpn': l['p_mpn'], 'value': l['p_value'], 'name': l['p_name']})}${'${l['p_location'] ?? ''}'.isNotEmpty ? ' · 📍 ${l['p_location']}' : ''}'
+                          ? '→ ${partTitle({'mpn': l['p_mpn'], 'value': l['p_value'], 'name': l['p_name']})}'
+                              '${l['sources'] != null ? '' : '${'${l['p_location'] ?? ''}'.isNotEmpty ? ' · 📍 ${l['p_location']}' : ''}'}'
                           : '→ chưa có trong kho',
+                      if (l['sources'] != null)
+                        ((l['sources'] as List).cast<Map>().where((x) => (x['qty'] as num) > 0).map((x) =>
+                                '${x['owner']} ${x['qty']}${'${x['location'] ?? ''}'.isNotEmpty ? ' (📍 ${x['location']})' : ''}')).join(' · '),
                     ].join('\n'),
-                    maxLines: 3,
+                    maxLines: 4,
                   ),
                   trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text('cần ${l['need']} · có ${l['have'] ?? 0}', style: t.textTheme.bodySmall),
@@ -1216,7 +1238,7 @@ Future<String> httpGetText(Api api, String path) async {
 
 class PartPickerScreen extends StatefulWidget {
   final String initial;
-  final int? owner;   // quản lý: chỉ hiện hàng của chủ sở hữu này (khách: server tự giới hạn)
+  final Object? owner;   // quản lý: id chủ sở hữu, hoặc 'all' (BOM lấy từ tất cả kho); khách: server tự giới hạn
   const PartPickerScreen({this.initial = '', this.owner, super.key});
 
   @override

@@ -189,6 +189,8 @@
         </div>
         <div class="row">
           <label class="row" style="gap:6px">Số bo cần làm <input id="bomBoards" class="inp" type="number" min="1" value="1" style="width:90px"></label>
+          <label class="row admin-only" style="gap:6px" title="Tất cả kho: gộp linh kiện cùng loại ở kho của mình và mọi khách. Lắp bo thì trừ kho của mình trước.">
+            Lấy linh kiện từ <select id="bomScope" class="inp"><option value="own">Kho của chủ BOM</option><option value="all">Tất cả kho (mình + khách)</option></select></label>
           <span id="bomSum" class="row"></span>
         </div>
         <div class="row" style="margin-top:10px">
@@ -732,6 +734,7 @@ function renderBom() {
   const b = curBom, s = b.summary, n = b.boards_view;
   $("bomName").textContent = b.name + (isAdmin() ? "  ·  " + (b.owner_name || "Của tôi") : "");
   if (document.activeElement !== $("bomBoards")) $("bomBoards").value = n;
+  $("bomScope").value = b.scope || "own";
   $("bomSum").innerHTML = `<span class="badge ok">${s.ok} đủ</span>` + (s.short ? `<span class="badge warn">${s.short} thiếu</span>` : "")
     + (s.missing ? `<span class="badge bad">${s.missing} chưa có trong kho</span>` : "") + (s.dnp ? `<span class="badge">${s.dnp} DNP</span>` : "")
     + (!s.missing ? `<span class="badge">làm được tối đa ${s.buildable} bo</span>` : "")
@@ -743,7 +746,8 @@ function renderBom() {
     const bomTxt = [l.mpn, l.value && l.value !== l.mpn ? l.value : "", l.package].filter(Boolean).join(" · ") || l.name;
     const codes = [l.lcsc && "LCSC " + l.lcsc, l.digikey && "DK " + l.digikey, l.mouser && "MS " + l.mouser].filter(Boolean).join(" · ");
     const match = l.part_id ? `<a href="#" onclick="event.stopPropagation();openPart(${l.part_id});return false" class="mpn">${esc(l.p_mpn || l.p_value || l.p_name)}</a>
-        <div class="sub">${esc([l.p_location, l.match && "khớp theo " + l.match].filter(Boolean).join(" · "))}</div>`
+        <div class="sub">${l.sources ? l.sources.filter(x => x.qty > 0).map(x => `${esc(x.owner)} <b>${x.qty.toLocaleString("vi-VN")}</b>${x.location ? " (" + esc(x.location) + ")" : ""}`).join(" · ") || "hết hàng ở mọi kho"
+                              : esc(l.p_location || "")}${l.match ? '<span class="sub"> · khớp theo ' + esc(l.match) + "</span>" : ""}</div>`
       : '<span class="badge bad">chưa có</span>';
     return `<tr class="st-${l.status} click" onclick="openPick(${l.id})"><td style="max-width:160px;word-break:break-word">${esc(l.designator) || "—"}<div class="sub">${l.qty}/bo</div>
         <div class="sub show-m">${esc(bomTxt)}</div></td>
@@ -754,6 +758,11 @@ function renderBom() {
         <button class="small" onclick="event.stopPropagation();toggleDnp(${l.id}, ${l.dnp ? 0 : 1})" title="Không lắp / lắp">${l.dnp ? "Lắp" : "DNP"}</button></td></tr>`;
   }).join("");
 }
+$("bomScope").addEventListener("change", async () => {
+  try { curBom = await api("/api/kho/bom/update", {id: curBom.id, scope: $("bomScope").value}); renderBom();
+        toast($("bomScope").value === "all" ? "Gộp linh kiện ở mọi kho (mình + khách)" : "Chỉ dùng kho của chủ BOM"); }
+  catch (e) { toast("Lỗi: " + e.message); }
+});
 $("bomBoards").addEventListener("change", () => { const n = Math.max(1, +$("bomBoards").value || 1); openBom(curBom.id, n); api("/api/kho/bom/update", {id: curBom.id, boards: n}).catch(() => {}); });
 function closeBom() { curBom = null; $("bomView").style.display = "none"; $("bomList").style.display = ""; loadBoms(); }
 async function bomAct(act) {
@@ -786,10 +795,11 @@ function openPick(lineId) {
   $("pkQ").value = pickLine.mpn || pickLine.value || ""; dlgPick.showModal(); searchPick();
 }
 async function searchPick() {
-  const ow = isAdmin() ? "&owner=" + (pickLine ? curBom.owner_id : newOwner()) : "";   // chỉ hàng cùng chủ sở hữu
+  // chỉ hàng cùng chủ sở hữu, trừ BOM "tất cả kho" (chọn được ở mọi kho)
+  const ow = isAdmin() ? "&owner=" + (pickLine ? (curBom.scope === "all" ? "all" : curBom.owner_id) : newOwner()) : "";
   try { const r = await api("/api/kho/parts?limit=40&q=" + encodeURIComponent($("pkQ").value.trim()) + ow);
     $("pkList").innerHTML = r.items.length ? r.items.map(p => `<tr class="click" onclick="pickPart(${p.id})"><td><div class="mpn">${esc(partTitle(p))}</div>
-      <div class="sub">${esc([p.package, p.location, partSub(p)].filter(Boolean).join(" · "))}</div></td><td class="num qty">${p.qty}</td></tr>`).join("")
+      <div class="sub">${esc([isAdmin() && p.owner_id ? "📦 " + (p.owner_name || "khách") : "", p.package, p.location, partSub(p)].filter(Boolean).join(" · "))}</div></td><td class="num qty">${p.qty}</td></tr>`).join("")
       : '<tr><td class="empty">Không tìm thấy. Thêm linh kiện ở tab 📦 Kho trước.</td></tr>';
   } catch (e) { toast("Lỗi: " + e.message); }
 }

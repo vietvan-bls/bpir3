@@ -332,6 +332,16 @@ Mở: `http://192.168.2.1:8080/kho` / `https://bpi-r3.tail24dd60.ts.net/kho`, ho
 - Hiện **mọi hàng trong kho** (cả hàng cất cho khách) nhưng **không lộ khách**: không có chủ sở hữu, tên khách, vị trí, ghi chú,
   giá nhập, BOM, lịch sử. Chỉ các trường MPN, hãng, mô tả, loại, package, giá trị, số lượng, mã LCSC/Digi-Key/Mouser, đơn giá thị trường.
 
+### BOM lấy linh kiện từ tất cả kho
+
+- Mỗi BOM có **Lấy linh kiện từ**: *Kho của chủ BOM* (mặc định) hoặc *Tất cả kho (mình + khách)*. Chỉ quản lý đổi được
+  (`POST /api/kho/bom/update {id, scope: "own"|"all"}`, cột `boms.scope`).
+- *Tất cả kho*: khớp ở mọi kho (ưu tiên kho của mình). Mỗi dòng **gộp số lượng** của các linh kiện cùng loại (cùng MPN hoặc
+  cùng mã LCSC/Digi-Key/Mouser) và ghi nguồn, vd "Của tôi 50 (Hộp 1) · Khách A 30". **Lắp bo** trừ kho của mình trước,
+  rồi tới kho khách nhiều hàng trước, mỗi kho có dòng lịch sử riêng. Chọn tay linh kiện thì chọn được ở mọi kho.
+- Đổi về *Kho của chủ BOM*: bỏ các khớp sang kho người khác rồi khớp lại. Khách xem BOM của họ luôn chỉ tính hàng của họ,
+  không thấy tên hay số lượng của khách khác.
+
 ### Giá LCSC / Digi-Key
 
 - Cột **Giá** ở danh sách (web + app): đơn giá LCSC / Digi-Key **theo bậc số lượng ứng với số con đang có** (vd 1.600 con → bậc ≥1.500),

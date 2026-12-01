@@ -1261,7 +1261,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, KHO.bom_create(body.get("token", ""), body.get("mapping"), body.get("name", ""),
                                                   body.get("boards", 1), owner=new_owner))
         if path == "/api/kho/bom/update":
-            return self._send(200, KHO.bom_update(i("id"), body.get("name"), body.get("boards"), body.get("notes"), own))
+            return self._send(200, KHO.bom_update(i("id"), body.get("name"), body.get("boards"), body.get("notes"), own,
+                                                  body.get("scope") if admin else None))
         if path == "/api/kho/bom/line":
             return self._send(200, KHO.bom_set_line(i("line_id"), body.get("part_id"), body.get("qty"),
                                                     body.get("dnp"), own))

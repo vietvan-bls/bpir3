@@ -345,6 +345,8 @@ class Kho:
             if "owner_id" not in cols:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 0")
         self.db.execute("CREATE INDEX IF NOT EXISTS parts_owner ON parts (owner_id)")
+        if "scope" not in [r[1] for r in self.db.execute("PRAGMA table_info(boms)")]:
+            self.db.execute("ALTER TABLE boms ADD COLUMN scope TEXT NOT NULL DEFAULT 'own'")
         if "data" not in [r[1] for r in self.db.execute("PRAGMA table_info(part_price)")]:
             self.db.execute("ALTER TABLE part_price ADD COLUMN data TEXT")   # [{supplier, sku, tiers}]
         self.db.commit()
@@ -572,33 +574,54 @@ class Kho:
 
     # ------------------------------------------------------------ tìm linh kiện theo mã
     def find(self, lcsc="", digikey="", mouser="", mpn="", value="", package="", owner=0):
-        """Trả về (part_id, cách khớp) hoặc (None, ''). Chỉ tìm trong hàng của chủ sở hữu `owner`."""
-        owner = int(owner or 0)
+        """Trả về (part_id, cách khớp) hoặc (None, ''). Tìm trong hàng của chủ sở hữu `owner`;
+        owner=None (BOM "tất cả kho"): tìm ở mọi kho, ưu tiên kho của mình rồi tới chỗ còn nhiều hàng."""
+        if owner is None:
+            ow, oa, order = "", (), " ORDER BY p.owner_id != 0, p.qty DESC"
+        else:
+            ow, oa, order = " AND p.owner_id = ?", (int(owner or 0),), ""
         for sup, sku in (("lcsc", lcsc), ("digikey", digikey), ("mouser", mouser)):
             sku = str(sku or "").strip()
             if sku:
                 r = self._q("SELECT s.part_id FROM part_suppliers s JOIN parts p ON p.id = s.part_id "
-                            "WHERE s.supplier = ? AND s.sku = ? COLLATE NOCASE AND p.owner_id = ? LIMIT 1",
-                            (sup, sku.upper() if sup == "lcsc" else sku, owner))
+                            f"WHERE s.supplier = ? AND s.sku = ? COLLATE NOCASE{ow}{order} LIMIT 1",
+                            (sup, sku.upper() if sup == "lcsc" else sku) + oa)
                 if r:
                     return r[0]["part_id"], sup
         k = mpn_key(mpn)
         if len(k) >= 3:
-            r = self._q("SELECT id FROM parts WHERE mpn_key = ? AND owner_id = ? LIMIT 1", (k, owner))
+            r = self._q(f"SELECT p.id FROM parts p WHERE p.mpn_key = ?{ow}{order} LIMIT 1", (k,) + oa)
             if r:
                 return r[0]["id"], "mpn"
         if len(k) >= 6:   # OCR đọc nhầm O/0, S/5…: so khớp gần đúng
             fk = mpn_fuzzy(k)
-            for row in self._q("SELECT id, mpn_key FROM parts WHERE mpn_key != '' AND length(mpn_key) = ? AND owner_id = ?",
-                               (len(k), owner)):
+            for row in self._q(f"SELECT p.id, p.mpn_key FROM parts p WHERE p.mpn_key != '' AND length(p.mpn_key) = ?{ow}{order}",
+                               (len(k),) + oa):
                 if mpn_fuzzy(row["mpn_key"]) == fk:
                     return row["id"], "mpn gần đúng"
         if value and package:
-            r = self._q("SELECT id FROM parts WHERE value = ? COLLATE NOCASE AND package = ? COLLATE NOCASE "
-                        "AND owner_id = ? ORDER BY qty DESC LIMIT 1", (value.strip(), package.strip(), owner))
+            r = self._q("SELECT p.id FROM parts p WHERE p.value = ? COLLATE NOCASE AND p.package = ? COLLATE NOCASE"
+                        f"{ow}{order or ' ORDER BY p.qty DESC'} LIMIT 1", (value.strip(), package.strip()) + oa)
             if r:
                 return r[0]["id"], "value+package"
         return None, ""
+
+    def _pool(self, pid):
+        """Các linh kiện cùng loại ở mọi kho (cùng MPN, hoặc cùng mã LCSC / Digi-Key / Mouser) — cho BOM "tất cả kho".
+        Trả về [{id, owner_id, owner_name, qty, location}], kho của mình trước, rồi kho nhiều hàng."""
+        p = self._q("SELECT id, mpn_key FROM parts WHERE id = ?", (pid,))
+        if not p:
+            return []
+        ids = {pid}
+        if len(p[0]["mpn_key"] or "") >= 3:
+            ids |= {r["id"] for r in self._q("SELECT id FROM parts WHERE mpn_key = ?", (p[0]["mpn_key"],))}
+        for sp in self._q("SELECT supplier, sku FROM part_suppliers WHERE part_id = ? AND sku != ''", (pid,)):
+            ids |= {r["part_id"] for r in self._q("SELECT part_id FROM part_suppliers WHERE supplier = ? AND sku = ? COLLATE NOCASE",
+                                                  (sp["supplier"], sp["sku"]))}
+        return self._q(f"SELECT p.id, p.owner_id, c.name owner_name, p.qty, p.location FROM parts p "
+                       f"LEFT JOIN customers c ON c.id = p.owner_id WHERE p.id IN ({','.join('?' * len(ids))}) "
+                       "ORDER BY p.owner_id != 0, p.qty DESC", list(ids))
+
 
     # ------------------------------------------------------------ đọc file: xem trước rồi xác nhận
     def preview(self, name, data, kind):
@@ -717,8 +740,24 @@ class Kho:
         b = b[0]
         n = max(1, _int(boards, b["boards"])) if boards is not None else b["boards"]
         lines = self._q("SELECT l.*, p.mpn p_mpn, p.name p_name, p.value p_value, p.package p_package, p.qty p_qty, "
-                        "p.location p_location, p.min_qty p_min, p.price p_price FROM bom_lines l "
+                        "p.location p_location, p.min_qty p_min, p.price p_price, p.owner_id p_owner FROM bom_lines l "
                         "LEFT JOIN parts p ON p.id = l.part_id WHERE l.bom_id = ? ORDER BY l.line", (bid,))
+        # "tất cả kho": chỉ quản lý thấy (owner=None). Khách xem BOM của mình luôn chỉ tính hàng của chính họ.
+        pooled = b["scope"] == "all" and owner is None
+        pools = {}
+        for ln in lines:
+            if ln["part_id"] and not pooled and ln["p_owner"] != b["owner_id"]:
+                for k in [k for k in ln if k.startswith("p_")]:   # khớp sang kho người khác: không hiện, coi như chưa khớp
+                    ln[k] = None
+                ln["part_id"], ln["match"] = None, ""
+            elif ln["part_id"] and pooled:
+                if ln["part_id"] not in pools:
+                    pools[ln["part_id"]] = self._pool(ln["part_id"])
+                src = pools[ln["part_id"]]
+                ln["sources"] = [{"part_id": x["id"], "owner_id": x["owner_id"], "qty": x["qty"], "location": x["location"],
+                                  "owner": "Của tôi" if not x["owner_id"] else (x["owner_name"] or f"Khách {x['owner_id']}")}
+                                 for x in src]
+                ln["p_qty"] = sum(max(0, x["qty"]) for x in src)
         # cùng một linh kiện dùng ở nhiều dòng: cộng dồn nhu cầu để tính thiếu cho đúng
         need_by_part = {}
         for ln in lines:
@@ -745,7 +784,7 @@ class Kho:
                 s["cost_short"] += ln["short"] * ln["p_price"]
         s["cost_short"] = round(s["cost_short"], 2)
         s["buildable"] = self._buildable(lines) if not s["missing"] else 0
-        return {**b, "boards_view": n, "lines": lines, "summary": s}
+        return {**b, "scope": b["scope"] if owner is None else "own", "boards_view": n, "lines": lines, "summary": s}
 
     @staticmethod
     def _buildable(lines):
@@ -758,8 +797,18 @@ class Kho:
             return 0
         return max(0, min(have // need for need, have in per_part.values()))
 
-    def bom_update(self, bid, name=None, boards=None, notes=None, owner=None):
+    def bom_update(self, bid, name=None, boards=None, notes=None, owner=None, scope=None):
         self._bom_owner(bid, owner)
+        if scope is not None and owner is None:
+            if scope not in ("own", "all"):
+                raise ValueError("scope phải là own hoặc all")
+            with self.lock:
+                self.db.execute("UPDATE boms SET scope = ? WHERE id = ?", (scope, bid))
+                if scope == "own":   # bỏ các dòng đang khớp sang kho người khác rồi khớp lại trong kho của chủ BOM
+                    self.db.execute("UPDATE bom_lines SET part_id = NULL, match = '' WHERE bom_id = ? AND part_id IN "
+                                    "(SELECT id FROM parts WHERE owner_id != (SELECT owner_id FROM boms WHERE id = ?))", (bid, bid))
+                self.db.commit()
+            self.bom_rematch(bid)
         sets, args = [], []
         for k, v in (("name", name), ("boards", boards), ("notes", notes)):
             if v is not None:
@@ -775,8 +824,9 @@ class Kho:
         if not r:
             raise ValueError("Không có dòng này")
         bom_owner = self._bom_owner(r[0]["bom_id"], owner)
-        if part_id:   # chỉ được khớp với linh kiện của cùng chủ sở hữu
-            self.get_part(int(part_id), bom_owner)
+        scope = self._q("SELECT scope FROM boms WHERE id = ?", (r[0]["bom_id"],))[0]["scope"]
+        if part_id:   # chỉ được khớp với linh kiện của cùng chủ sở hữu (trừ BOM "tất cả kho" của quản lý)
+            self.get_part(int(part_id), None if scope == "all" and owner is None else bom_owner)
         with self.lock:
             if part_id is not None:
                 self.db.execute("UPDATE bom_lines SET part_id = ?, match = ? WHERE id = ?",
@@ -794,10 +844,12 @@ class Kho:
     def bom_rematch(self, bid, owner=None):
         """Khớp lại các dòng chưa khớp (sau khi đã thêm linh kiện vào kho)."""
         bom_owner = self._bom_owner(bid, owner)
+        scope = self._q("SELECT scope FROM boms WHERE id = ?", (bid,))[0]["scope"]
+        where = None if scope == "all" and owner is None else bom_owner
         with self.lock:
             for ln in self._q("SELECT * FROM bom_lines WHERE bom_id = ? AND part_id IS NULL", (bid,)):
                 pid, how = self.find(ln["lcsc"], ln["digikey"], ln["mouser"], ln["mpn"], ln["value"], ln["package"],
-                                     owner=bom_owner)
+                                     owner=where)
                 if pid:
                     self.db.execute("UPDATE bom_lines SET part_id = ?, match = ? WHERE id = ?", (pid, how, ln["id"]))
             self.db.commit()
@@ -826,12 +878,22 @@ class Kho:
         n = b["boards_view"]
         with self.lock:
             self._backup()
-            per_part = {}
+            per_part, srcs = {}, {}
             for ln in b["lines"]:
                 if ln["part_id"] and not ln["dnp"] and ln["need"]:
                     per_part[ln["part_id"]] = per_part.get(ln["part_id"], 0) + ln["need"]
+                    srcs[ln["part_id"]] = ln.get("sources")
             for pid, need in per_part.items():
-                self.adjust(pid, delta=-need, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
+                if not srcs.get(pid):
+                    self.adjust(pid, delta=-need, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
+                    continue
+                for src in srcs[pid]:              # BOM "tất cả kho": lấy dần từ từng kho
+                    take = min(need, max(0, src["qty"]))
+                    if take:
+                        self.adjust(src["part_id"], delta=-take, reason=f"Lắp {n} bo {b['name']}", ref=f"bom:{bid}")
+                        need -= take
+                    if not need:
+                        break
         return self.bom(bid)
 
     def bom_delete(self, bid, owner=None):
