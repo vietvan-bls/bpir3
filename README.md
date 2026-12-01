@@ -329,8 +329,8 @@ Mở: `http://192.168.2.1:8080/kho` / `https://bpi-r3.tail24dd60.ts.net/kho`, ho
 
 - `https://bpi-r3.tail24dd60.ts.net/xem`: ai có link cũng xem được, **không cần đăng nhập, không sửa được gì**.
   API riêng, chỉ GET: `/api/public/kho/parts?q=&category=&sort=&offset=` và `/api/public/kho/meta`.
-- Chỉ hiện hàng của chủ (owner 0) với các trường: MPN, hãng, mô tả, loại, package, giá trị, số lượng, mã LCSC/Digi-Key/Mouser,
-  đơn giá thị trường. **Không** có vị trí, ghi chú, giá nhập, hàng của khách, BOM, lịch sử.
+- Hiện **mọi hàng trong kho** (cả hàng cất cho khách) nhưng **không lộ khách**: không có chủ sở hữu, tên khách, vị trí, ghi chú,
+  giá nhập, BOM, lịch sử. Chỉ các trường MPN, hãng, mô tả, loại, package, giá trị, số lượng, mã LCSC/Digi-Key/Mouser, đơn giá thị trường.
 
 ### Giá LCSC / Digi-Key
 

@@ -118,7 +118,7 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
   `/mnt/data/s32k-backup/flash-orig.bin` (md5 61b0d4cb…). Đã cài `kmod-usb-acm`. OpenOCD 0.12 không ghi được flash S32K1:
   test chạy trong SRAM, code test **không commit** (người dùng dặn khi làm STM32).
 - App Android 1.6.2 (`out/app/bpir3-arm64.apk`): đơn giá LCSC/Digi-Key theo bậc số lượng đang có.
-- Trang công khai chỉ xem `/xem` (kho của chủ, không vị trí/ghi chú/giá nhập/khách).
+- Trang công khai chỉ xem `/xem`: mọi hàng (cả của khách) nhưng không lộ khách / chủ sở hữu / vị trí / ghi chú / giá nhập.
 - Mật khẩu quản trị web panel đã từng lộ trong chat phiên trước → đã nhắc người dùng đổi (chưa rõ đã đổi chưa).
 
 ## 6. Việc dang dở / ý tưởng người dùng từng nhắc

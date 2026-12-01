@@ -438,9 +438,10 @@ class Kho:
                      "market", "suppliers")
 
     def public_parts(self, q="", category="", limit=100, offset=0, sort="category"):
-        """Trang /xem (công khai, chỉ đọc): hàng của chủ, không có vị trí, ghi chú, giá nhập, khách."""
+        """Trang /xem (công khai, chỉ đọc): mọi hàng trong kho (cả hàng cất cho khách) nhưng KHÔNG có chủ sở hữu / tên khách,
+        vị trí, ghi chú, giá nhập (PUBLIC_FIELDS)."""
         r = self.list_parts(q, category, "", False, min(int(limit), 200), offset, sort if sort in ("category", "mpn", "updated") else
-                            "category", owner=0)
+                            "category", owner=None)
         items = []
         for p in r["items"]:
             p["suppliers"] = [{"supplier": s["supplier"], "sku": s["sku"]} for s in p["suppliers"]
@@ -449,7 +450,7 @@ class Kho:
         return {"items": items, "total": r["total"]}
 
     def public_meta(self):
-        m = self.meta(0)
+        m = self.meta(None)
         return {k: m[k] for k in ("n", "pcs", "out", "categories")}
 
     def get_part(self, pid, owner=None):
