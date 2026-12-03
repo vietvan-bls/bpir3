@@ -97,7 +97,10 @@ truy cập khó bị lọt hơn.
 - Không cho mở các cổng board đang dùng (22, 53, 80, 443, 1883, 2222, 3333/3334, 4444/4445, 8080, 8443…).
 - API: `GET /api/ports`, `POST /api/ports/add {ip, ports, proto: tcp|udp|both, name, wan, tailnet, static}`,
   `POST /api/ports/delete {id}` hoặc `{tailnet_port}`.
-- Đang mở (03/12/2026): **5555, 5556 (TCP+UDP) → 192.168.2.126** (máy `X6X8-20181127VG`, MAC 40:62:31:17:0f:3b, IP cố định), qua WAN.
+- Đang mở (03/12/2026): **5555, 5556 → 192.168.2.126** (máy `X6X8-20181127VG`, MAC 40:62:31:17:0f:3b, IP cố định):
+  qua WAN (TCP+UDP) và **qua Tailscale `100.121.201.107:5555/5556`** (TCP, chủ dùng cách này để vào từ ngoài).
+- **Mạng nhà bị CGNAT** (FPT, bước nhảy thứ 2 là `100.123.0.131` trong dải 100.64/10): mở cổng kiểu thường **không** cho vào từ Internet
+  được. Từ ngoài thì dùng Tailscale, hoặc xin FPT IP công khai.
 
 ## Mở rộng thẻ nhớ (`/mnt/data`)
 
