@@ -1520,6 +1520,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"url": public_url(), "ssh": ssh_host()})
         if path == "/api/lan":
             return self._send(200, lan_status())
+        if path == "/api/ports":                  # mở cổng cho thiết bị trong LAN (ports.py)
+            import ports as _ports
+            return self._send(200, _ports.status())
         if path == "/api/lan/confirm":
             # Trang cũ gọi sang IP mới (khác origin) bằng fetch no-cors; tới được đây nghĩa là IP mới dùng được.
             tok = q.get("token", [""])[0]
@@ -1642,6 +1645,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"led": set_led(body.get("mode", ""))})
             if self.path == "/api/lan":
                 return self._send(200, lan_change(body))
+            if self.path in ("/api/ports/add", "/api/ports/delete"):
+                import ports as _ports
+                return self._send(200, (_ports.add if self.path.endswith("add") else _ports.delete)(body))
             if self.path == "/api/wifi/connect":
                 return self._send(200, wifi_connect(body))
             if self.path == "/api/new-link":

@@ -291,6 +291,32 @@
     </div>
 
     <div class="card section">
+      <h2>Mở cổng cho thiết bị</h2>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0">
+        <div><div class="label">Thiết bị (IP trong LAN)</div><input id="pfIp" class="inp" list="pfDevs" placeholder="192.168.2.126">
+          <datalist id="pfDevs"></datalist></div>
+        <div><div class="label">Cổng (vd 5555, 5556 hoặc 6000-6010)</div><input id="pfPorts" class="inp" placeholder="5555, 5556"></div>
+        <div><div class="label">Giao thức</div><select id="pfProto" class="inp">
+          <option value="both">TCP + UDP</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></div>
+        <div><div class="label">Tên gợi nhớ</div><input id="pfName" class="inp" placeholder="vd ADB, camera…"></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="row" style="gap:6px"><input type="checkbox" id="pfWan" checked> Mở trên WAN (mạng nhà)</label>
+        <label class="row" style="gap:6px"><input type="checkbox" id="pfTn"> Qua Tailscale (máy của bạn, mọi nơi, chỉ TCP)</label>
+        <label class="row" style="gap:6px"><input type="checkbox" id="pfStatic" checked> Giữ IP cố định cho thiết bị</label>
+        <span class="spacer"></span>
+        <button class="primary" onclick="addPorts()">Mở cổng</button>
+      </div>
+      <p class="note" id="pfHint"></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tên</th><th>Thiết bị</th><th>Cổng</th><th>Giao thức</th><th>Vào từ</th><th></th></tr></thead>
+          <tbody id="pfRules"><tr><td colspan="6">…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card section">
       <div class="row" style="justify-content:space-between;margin-bottom:8px">
         <h2 style="margin:0">Máy đang bắt Wi-Fi của board</h2>
         <button onclick="loadClients()">Làm mới</button>
@@ -768,6 +794,36 @@ async function loadLan() {
   } catch {}
 }
 
+let pfCur = null;
+async function loadPorts() {
+  let r; try { r = pfCur = await api("/api/ports"); } catch (e) { $("pfRules").innerHTML = `<tr><td colspan="6">Lỗi: ${esc(e.message)}</td></tr>`; return; }
+  $("pfDevs").innerHTML = r.devices.map(d => `<option value="${esc(d.ip)}">${esc(d.name || d.mac)}</option>`).join("");
+  $("pfHint").innerHTML = `Mạng nhà vào <b>${esc(r.wan_ip || "IP WAN của board")}:&lt;cổng&gt;</b>` +
+    (r.tailnet_ip ? ` · Tailscale vào <b>${esc(r.tailnet_ip)}:&lt;cổng&gt;</b>` : "") +
+    ". Board nằm sau router nhà: muốn vào từ Internet thì router nhà phải mở tiếp cổng tới " + esc(r.wan_ip || "board") + ".";
+  const rows = r.rules.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.ip)}${x.device ? `<div class="meta">${esc(x.device)}</div>` : ""}
+      ${r.static[x.ip] ? '<div class="meta">IP cố định</div>' : ""}</td><td><b>${x.port}</b></td><td>${esc(x.proto.toUpperCase())}</td>
+      <td>WAN ${esc(r.wan_ip)}</td><td><button onclick="delPort('${esc(x.id)}')">Đóng</button></td></tr>`)
+    .concat(r.tailnet.map(x => `<tr><td>—</td><td>${esc(x.to.split(":")[0])}</td><td><b>${x.port}</b></td><td>TCP</td>
+      <td>Tailscale ${esc(r.tailnet_ip)}</td><td><button onclick="delPort('', ${x.port})">Đóng</button></td></tr>`));
+  $("pfRules").innerHTML = rows.join("") || '<tr><td colspan="6">Chưa mở cổng nào</td></tr>';
+}
+async function addPorts() {
+  const body = {ip: $("pfIp").value.trim(), ports: $("pfPorts").value.trim(), proto: $("pfProto").value, name: $("pfName").value.trim(),
+                wan: $("pfWan").checked, tailnet: $("pfTn").checked, static: $("pfStatic").checked};
+  if (!validIp(body.ip)) return toast("IP thiết bị không hợp lệ");
+  if (!body.ports) return toast("Nhập cổng");
+  try { const r = await api("/api/ports/add", body); await loadPorts();
+        const st = r.static_added || {};
+        toast("Đã mở cổng" + (st.added ? " · đã giữ IP cố định" : st.error ? " · " + st.error : "") + (r.tailnet_error ? " · Tailscale lỗi: " + r.tailnet_error : "")); }
+  catch (e) { toast("Lỗi: " + e.message); }
+}
+async function delPort(id, tailnetPort) {
+  if (!confirm("Đóng cổng này?")) return;
+  try { await api("/api/ports/delete", id ? {id} : {tailnet_port: tailnetPort}); await loadPorts(); toast("Đã đóng"); }
+  catch (e) { toast("Lỗi: " + e.message); }
+}
+
 async function applyLan() {
   const body = {ip: $("lanIp").value.trim(), prefix: +$("lanPrefix").value,
                 dhcp_start: +$("lanStart").value, dhcp_limit: +$("lanLimit").value};
@@ -1235,7 +1291,7 @@ const TAB_LOAD = {
   camera: () => camStart(),
   traffic: () => loadTraffic(),
   wifi: () => loadWifiStatus(),
-  lan: () => { loadLan(); loadClients(); },
+  lan: () => { loadLan(); loadClients(); loadPorts(); },
   log: () => loadLog(),
 };
 function showTab(name) {

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../main.dart';
 import '../util.dart';
 import 'network.dart';
+import 'ports.dart';
 import 'vpn.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -19,6 +20,8 @@ class MoreScreen extends StatelessWidget {
           onTap: () => open('VPN cho WiFi', const VpnScreen())),
       ListTile(leading: const Icon(Icons.wifi), title: const Text('Mạng'), subtitle: const Text('Wi-Fi Internet, LAN, máy đang kết nối'),
           onTap: () => open('Mạng', const NetworkScreen())),
+      ListTile(leading: const Icon(Icons.lock_open), title: const Text('Mở cổng'), subtitle: const Text('Chuyển cổng tới thiết bị trong LAN'),
+          onTap: () => open('Mở cổng', const PortsScreen())),
       ListTile(leading: const Icon(Icons.public), title: const Text('Truy cập web'), subtitle: const Text('Máy nào vào trang nào'),
           onTap: () => open('Truy cập web', const TrafficScreen())),
       ListTile(leading: const Icon(Icons.lightbulb_outline), title: const Text('Điều khiển LED'),

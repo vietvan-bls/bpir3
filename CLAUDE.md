@@ -101,6 +101,7 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
 - Tang Nano 4K: BL702 chỉ có JTAG, **không có UART** qua USB (đã dò cả 29 chân).
 - J-Link OpenSDA của kit S32K144: `adapter speed 4000` → LIBUSB_ERROR_IO, dùng 1000 kHz. GCC tối ưu bỏ lệnh ghi biến
   không-volatile trước vòng lặp vô hạn (đã gặp khi debug) → biến muốn xem bằng GDB nên để `volatile`.
+- OpenWrt mới lưu `network.lan.ipaddr` dạng `192.168.2.1/24` (không có netmask riêng). `ip neigh` có cả IPv6 → lọc trước khi so sánh.
 - `apk search` có thể rỗng nếu chỉ mục cũ → `apk update` trước.
 
 ## 5. Trạng thái hiện tại (cuối phiên trước)
@@ -117,7 +118,8 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
 - S32K144 (kit Maaz edu) + J-Link cắm USB board: `/etc/openocd/s32k144.cfg` (GDB :3334). Firmware gốc sao lưu
   `/mnt/data/s32k-backup/flash-orig.bin` (md5 61b0d4cb…). Đã cài `kmod-usb-acm`. OpenOCD 0.12 không ghi được flash S32K1:
   test chạy trong SRAM, code test **không commit** (người dùng dặn khi làm STM32).
-- App Android 1.6.4 (`out/app/bpir3-arm64.apk`): đơn giá theo bậc; BOM "Tất cả kho"; lắp bo khi thiếu + hoàn tác.
+- App Android 1.6.5 (`out/app/bpir3-arm64.apk`): + màn Mở cổng.
+- Mở cổng (`server/ports.py`): đang mở 5555, 5556 (TCP+UDP) → 192.168.2.126 qua WAN (rule `bpi: may 126`), IP cố định cho máy đó.
 - BOM: `scope=all` khớp ở mọi kho; lắp bo trừ **đúng linh kiện đã chọn** ở mỗi dòng, thiếu vẫn lắp, có hoàn tác (`bom_builds`).
 - Trang công khai chỉ xem `/xem`: mọi hàng (cả của khách) nhưng không lộ khách / chủ sở hữu / vị trí / ghi chú / giá nhập.
 - Mật khẩu quản trị web panel đã từng lộ trong chat phiên trước → đã nhắc người dùng đổi (chưa rõ đã đổi chưa).

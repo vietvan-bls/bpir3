@@ -31,6 +31,7 @@ kho linh kiện, VPN cho WiFi, debug STM32 từ xa).
 | Debug STM32 từ xa qua ST-Link + OpenOCD | tailnet :3333 | [Debug STM32](#debug-stm32-từ-xa-st-link-cắm-vào-board) |
 | Debug S32K144 từ xa qua J-Link + OpenOCD | board :3334 | [Debug S32K144](#debug-s32k144-từ-xa-j-link-cắm-vào-board-serveropenocds32k144cfg) |
 | FPGA Tang Nano 4K: build mã nguồn mở trong container, nạp qua USB của board | `fpga/` | [FPGA](#fpga-tang-nano-4k-cắm-usb-vào-board-fpga) |
+| Mở cổng (port forwarding) cho thiết bị trong LAN: WAN / Tailscale, giữ IP cố định | tab LAN + app | [Mở cổng](#mở-cổng-cho-thiết-bị-trong-lan-serverportspy-tab-lan--app--thêm--mở-cổng) |
 | Truy cập từ xa: Tailscale Funnel (tên cố định), Cloudflare quick tunnel, SSH, LuCI | | [Tailscale](#tên-cố-định-qua-tailscale-funnel-bpi-r3tail24dd60tsnet), [Cloudflare](#truy-cập-từ-internet-cloudflare-quick-tunnel) |
 | App Android (Flutter): mọi chức năng trên + quét mã, OCR, chế độ khách kho | `out/app/bpir3-arm64.apk` | [App](#7-app-điện-thoại-android--ios) |
 | Build U-Boot/TF-A, image SD, OpenWrt ImageBuilder | `build.sh`, `mksdimg.sh`, `openwrt.sh` | [Build từ source](#build-từ-source-bootloader-openwrt-app) |
@@ -83,6 +84,20 @@ Thư mục trong repo:
 
 Chưa làm (cần đồng ý vì là rule firewall): ép mọi DNS cổng 53 về board và chặn DNS-over-TLS cổng 853, để thống kê
 truy cập khó bị lọt hơn.
+
+## Mở cổng cho thiết bị trong LAN ([server/ports.py](server/ports.py), tab LAN + app → Thêm → Mở cổng)
+
+- Nhập IP thiết bị (gợi ý từ danh sách máy đang kết nối), cổng (`5555, 5556`, `6000-6010`), giao thức TCP/UDP/cả hai, rồi chọn:
+  - **Mở trên WAN**: rule DNAT `firewall.redirect` (tên bắt đầu `bpi:`; rule tự tạo trong LuCI không bị đụng). Máy ở mạng nhà
+    (VQH, 192.168.1.x) vào `192.168.1.53:<cổng>`. Board nằm sau router nhà, **muốn vào từ Internet thì router nhà phải mở tiếp**
+    cổng đó tới 192.168.1.53. Khi bật VPN cho Wi-Fi, kết nối từ Internet vào có thể không trả lời được (gói trả lời đi qua VPN).
+  - **Qua Tailscale**: `tailscale serve --tcp <cổng> tcp://<ip>:<cổng>`. Máy của chủ trong tailnet vào `100.121.201.107:<cổng>`
+    từ mọi nơi (chỉ TCP).
+  - **Giữ IP cố định**: thêm `dhcp.host` (MAC → IP) để thiết bị luôn nhận đúng IP đã mở cổng.
+- Không cho mở các cổng board đang dùng (22, 53, 80, 443, 1883, 2222, 3333/3334, 4444/4445, 8080, 8443…).
+- API: `GET /api/ports`, `POST /api/ports/add {ip, ports, proto: tcp|udp|both, name, wan, tailnet, static}`,
+  `POST /api/ports/delete {id}` hoặc `{tailnet_port}`.
+- Đang mở (03/12/2026): **5555, 5556 (TCP+UDP) → 192.168.2.126** (máy `X6X8-20181127VG`, MAC 40:62:31:17:0f:3b, IP cố định), qua WAN.
 
 ## Mở rộng thẻ nhớ (`/mnt/data`)
 
