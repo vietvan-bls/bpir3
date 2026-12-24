@@ -102,6 +102,8 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
 - J-Link OpenSDA của kit S32K144: `adapter speed 4000` → LIBUSB_ERROR_IO, dùng 1000 kHz. GCC tối ưu bỏ lệnh ghi biến
   không-volatile trước vòng lặp vô hạn (đã gặp khi debug) → biến muốn xem bằng GDB nên để `volatile`.
 - OpenWrt mới lưu `network.lan.ipaddr` dạng `192.168.2.1/24` (không có netmask riêng). `ip neigh` có cả IPv6 → lọc trước khi so sánh.
+- Container mới mất khóa SSH: tạo khóa mới, chủ thêm vào LuCI; link SSH khác link web (link web cho lỗi `websocket: bad handshake`).
+- OpenOCD ST-Link tự khởi động lại mỗi 5 s khi ST-Link không cắm (chỉ làm đầy log).
 - `apk search` có thể rỗng nếu chỉ mục cũ → `apk update` trước.
 
 ## 5. Trạng thái hiện tại (cuối phiên trước)
@@ -119,8 +121,8 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
   `/mnt/data/s32k-backup/flash-orig.bin` (md5 61b0d4cb…). Đã cài `kmod-usb-acm`. OpenOCD 0.12 không ghi được flash S32K1:
   test chạy trong SRAM, code test **không commit** (người dùng dặn khi làm STM32).
 - App Android 1.6.5 (`out/app/bpir3-arm64.apk`): + màn Mở cổng.
-- Mở cổng (`server/ports.py`): 5555, 5556 → 192.168.2.126 qua WAN (rule `bpi: may 126`) **và qua Tailscale 100.121.201.107** (chủ vào từ ngoài
-  bằng cách này). IP cố định cho máy đó. Mạng nhà bị **CGNAT** (FPT) → mở cổng thường không vào được từ Internet.
+- Mở cổng (`server/ports.py`): **hiện không mở cổng nào** (24/12 chủ bảo bỏ hết). Mạng nhà bị **CGNAT** (FPT) → mở cổng thường
+  không vào được từ Internet; vào từ ngoài thì dùng Tailscale.
 - BOM: `scope=all` khớp ở mọi kho; lắp bo trừ **đúng linh kiện đã chọn** ở mỗi dòng, thiếu vẫn lắp, có hoàn tác (`bom_builds`).
 - Trang công khai chỉ xem `/xem`: mọi hàng (cả của khách) nhưng không lộ khách / chủ sở hữu / vị trí / ghi chú / giá nhập.
 - Mật khẩu quản trị web panel đã từng lộ trong chat phiên trước → đã nhắc người dùng đổi (chưa rõ đã đổi chưa).
