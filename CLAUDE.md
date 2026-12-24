@@ -4,7 +4,7 @@ Người dùng nói tiếng Việt, thích làm nhanh ("build đi", "push nhé")
 Repo này là toàn bộ dự án BPI-R3: xem [README.md](README.md) cho hướng dẫn từng tính năng. File này là ghi chú *cách làm việc*.
 
 **Repo đang PUBLIC** → không bao giờ commit mật khẩu, khóa, cookie, token, mật khẩu MQTT/khách. Chỉ ghi chỗ chúng nằm trên board.
-Nhánh: toàn bộ công việc đã gộp vào `main` (fast-forward từ `claude/festive-brahmagupta-nrzyez`). Làm tiếp trên nhánh
+Nhánh: toàn bộ công việc đã gộp vào `main` (fast-forward từ `claude/festive-brahmagupta-nrzyez`, lần gần nhất 24/12/2026). Làm tiếp trên nhánh
 mà phiên được giao; người dùng muốn thì gộp lại vào `main`.
 
 ## 1. Board và cách vào
@@ -114,7 +114,8 @@ cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/app/bpir3-arm6
 - FPGA Tang Nano 4K cắm USB board, `openFPGALoader` ở `/mnt/data/fpga/` (README mục FPGA), đang nạp `hello.fs` (SRAM).
 - USB-CAN candleLight → `can0` (driver gs_usb đã cài), công cụ `/usr/bin/can.py`; cổng để `down` khi không dùng.
 - Sao lưu dữ liệu: `tools/backup-data.sh` → `data-backup/*.enc` (AES-256, mật khẩu ở `/root/.bpi-backup-pass` trên board).
-  **Không bao giờ commit bản giải mã.** Bản đầu tiên: 2026-11-28.
+  **Không bao giờ commit bản giải mã.** Bản đầu tiên: 2026-11-28; mới nhất 2026-12-24 (kho 1611 linh kiện / 6 khách / 6 BOM,
+  thêm `data/`: firmware gốc STM32/S32K, thống kê truy cập, Mosquitto).
 - `server/desktop.py` (chế độ máy tính `BPI_DESKTOP=1`, chỉ kho + IoT). Board đã deploy bản mới nhất (28/11: giá LCSC/Digi-Key).
 - Giá Digi-Key: chưa có khóa API (người dùng cần tạo ở developer.digikey.com, nhập trên web /kho → Nhập hàng). Code Digi-Key **chưa thử với khóa thật**.
 - S32K144 (kit Maaz edu) + J-Link cắm USB board: `/etc/openocd/s32k144.cfg` (GDB :3334). Firmware gốc sao lưu

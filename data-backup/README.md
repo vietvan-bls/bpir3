@@ -5,6 +5,7 @@ Repo đang public nhưng không đọc được nếu không có mật khẩu. M
 (chỉ root đọc được). Chủ board nên chép thêm một bản ra trình quản lý mật khẩu.
 
 Bên trong: `kho/` (kho.db + backup hằng ngày), `iot/` (iot.db + json), `etc/` (`/etc/bpi-*`, mosquitto, openocd),
+`data/` (từ 24/12/2026: thống kê truy cập `traffic`/`nlbwmon`, dữ liệu Mosquitto, **firmware gốc** `stm32-backup` và `s32k-backup`),
 `config-sysupgrade.tar.gz` (cấu hình OpenWrt: mạng, Wi-Fi, firewall, khóa SSH/dropbear, Tailscale…).
 
 Tạo bản mới (trong container Claude, cần SSH vào board): `BPI_SSH=b tools/backup-data.sh` rồi commit file `.enc` mới.
