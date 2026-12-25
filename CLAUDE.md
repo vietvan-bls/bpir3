@@ -19,6 +19,11 @@ mà phiên được giao; người dùng muốn thì gộp lại vào `main`.
 | Link công khai phụ | Cloudflare quick tunnel (dịch vụ `cftunnel`), **đổi mỗi lần board khởi động lại** |
 | SSH từ xa | quick tunnel `sshtunnel` → dropbear `127.0.0.1:2222`, **chỉ khóa**; hostname đổi mỗi lần khởi động |
 
+**Raspberry Pi 5 (`pi5-server`)**: Debian 13, 8 GB RAM, thẻ 58 GB. Ở mạng nhà `192.168.1.78`, Tailscale `100.101.53.60`.
+User `pi`, SSH **chỉ bằng khóa** `claude-bpir3` (chủ thêm vào `~pi/.ssh/authorized_keys` ngày 25/12/2026). Container không vào tailnet được,
+nên đi **qua board**: `ssh -o ProxyCommand="ssh … root@<ssh board> nc 100.101.53.60 22" pi@pi5-server` (script `p` trong scratchpad).
+Dịch vụ trên Pi 5: `pi5web` (:8080), `pi5tunnel` + `pi5sshtunnel` (cloudflared quick tunnel), `pi5sshd` (127.0.0.1:2222), Samba, MiniDLNA, NFS.
+
 **Quy trình vào board từ container mới** (container của phiên trước đã mất, kể cả khóa SSH):
 1. Cài `cloudflared` (tải binary từ GitHub releases `cloudflared-linux-amd64` vào `/usr/local/bin`) và `openssh-client`.
 2. Tạo khóa: `ssh-keygen -t ed25519 -N '' -C claude-bpir3 -f ~/.ssh/id_ed25519`. Nhờ người dùng thêm public key vào board:
